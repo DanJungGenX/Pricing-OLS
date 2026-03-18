@@ -1,0 +1,107 @@
+import pandas as pd
+import numpy as np
+import statsmodels.formula.api as smf
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import r2_score, mean_absolute_error, root_mean_squared_error
+
+path = r"C:\Users\LG\Downloads\Hastings Regression 1.xlsx"
+df = pd.read_excel(path)
+print(df)
+
+# target: keep only valid positive values before taking logs
+df["Model_1"] = pd.to_numeric(df["Model_1"], errors="coerce")
+df = df[df["Model_1"] > 0].copy()
+df["log_Model_1"] = np.log(df["Model_1"])
+
+# tell python which variables are categorical
+cat_cols = [
+    "Driver2_Licence_Type",
+    "Driver1_Marital_Status",
+    "Driver1_Licence_Type"
+]
+for c in cat_cols:
+    df[c] = df[c].astype("category")
+
+# bundle the variables
+group = {
+    "driver1_factors": [
+        "Age",
+        "Driver1_Licence_Years",
+        "Driver1_Licence_Type",
+        "Driver1_Claims",
+        "Driver1_Marital_Status"
+    ],
+    "driver2_factors": [
+        "Driver2_Licence_Type",
+        "Driver2_Licence_Years"
+    ],
+    "vehicle_factors": [
+        "Vehicle_Age",
+        "Log_Vehicle_Value",
+        "Log_Vehicle_Annual_Mileage",
+        "Vehicle_Modification_Count",
+    ],
+    "transaction_factors": [
+        "Payment_Type",
+        "Days_to_Inception"
+    ]
+}
+
+# model dataset
+model_df = df[[
+    "log_Model_1",
+    "Age",
+    "Driver1_Licence_Years",
+    "Driver1_Claims",
+    "Driver1_Marital_Status",
+    "Driver2_Licence_Type",
+    "Driver2_Licence_Years",
+    "Log_Vehicle_Value",
+    "Log_Vehicle_Annual_Mileage",
+    "Vehicle_Modification_Count",
+    "Payment_Type",
+    "Days_to_Inception"
+]].dropna().copy()
+
+# split first
+train_df, test_df = train_test_split(model_df, test_size=0.2, random_state=42)
+
+# center using TRAIN mean only
+age_mean = train_df["Age"].mean()
+d1ly_mean = train_df["Driver1_Licence_Years"].mean()
+
+train_df["Age_c"] = train_df["Age"] - age_mean
+test_df["Age_c"] = test_df["Age"] - age_mean
+
+train_df["D1LY_c"] = train_df["Driver1_Licence_Years"] - d1ly_mean
+test_df["D1LY_c"] = test_df["Driver1_Licence_Years"] - d1ly_mean
+
+formula = """
+log_Model_1 ~ Age_c
++ I(Age_c**2)
++ D1LY_c
++ I(D1LY_c**2)
++ Age_c:D1LY_c
++ Driver1_Claims
++ C(Driver1_Marital_Status)
++ C(Driver2_Licence_Type)
++ Driver2_Licence_Years
++ Q("Log_Vehicle_Value")
++ Log_Vehicle_Annual_Mileage
++ Vehicle_Modification_Count
++ Payment_Type
++ Days_to_Inception
+"""
+
+model_2 = smf.ols(formula=formula, data=train_df).fit()
+print(model_2.summary())
+
+pred = model_2.predict(test_df)
+
+r2 = r2_score(test_df["log_Model_1"], pred)
+mae = mean_absolute_error(test_df["log_Model_1"], pred)
+rmse = root_mean_squared_error(test_df["log_Model_1"], pred)
+
+print("Test R2:", r2)
+print("Test MAE:", mae)
+print("Test RMSE:", rmse)
